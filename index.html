@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STML — Scalable Thread Management Library</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="logo-badge">STML</span>
+    Scalable Thread Management Library
+  </div>
+  <nav class="nav-tabs">
+    <button class="tab-btn active" onclick="switchTab('dashboard')">Dashboard</button>
+    <button class="tab-btn" onclick="switchTab('scheduler')">Scheduler</button>
+    <button class="tab-btn" onclick="switchTab('sync')">Sync Primitives</button>
+    <button class="tab-btn" onclick="switchTab('code')">API & Code</button>
+    <button class="tab-btn" onclick="switchTab('about')">Architecture</button>
+  </nav>
+  <div class="status-bar">
+    <span class="status-dot"></span>
+    <span id="hdr-status">Engine: Running</span>
+    <span style="color:var(--dim)">|</span>
+    <span id="hdr-uptime">00:00</span>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════ DASHBOARD ═══════════════════════════════ -->
+<div id="tab-dashboard" class="content active">
+<main>
+
+<div class="dash-grid">
+  <div class="metric-card active">
+    <div class="metric-label">Active Threads</div>
+    <div class="metric-value" id="m-active" style="color:var(--green)">0</div>
+    <div class="metric-sub">of <span id="m-pool-size">16</span> in pool</div>
+    <div class="metric-bar"><div class="metric-fill" id="mf-active" style="background:var(--green);width:0%"></div></div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Queue Depth</div>
+    <div class="metric-value" id="m-queue" style="color:var(--amber)">0</div>
+    <div class="metric-sub">pending tasks</div>
+    <div class="metric-bar"><div class="metric-fill" id="mf-queue" style="background:var(--amber);width:0%"></div></div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Throughput</div>
+    <div class="metric-value" id="m-through" style="color:var(--accent)">0</div>
+    <div class="metric-sub">tasks/sec</div>
+    <div class="metric-bar"><div class="metric-fill" id="mf-through" style="background:var(--accent);width:0%"></div></div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Avg Latency</div>
+    <div class="metric-value" id="m-lat" style="color:var(--cyan)">0</div>
+    <div class="metric-sub">ms per task</div>
+    <div class="metric-bar"><div class="metric-fill" id="mf-lat" style="background:var(--cyan);width:0%"></div></div>
+  </div>
+</div>
+
+<div class="three-col">
+  <div class="section-card">
+    <div class="section-header">
+      <span class="section-title">🧵 Thread Pool <span id="pool-count-badge" class="badge badge-green">16 workers</span></span>
+      <div class="controls">
+        <button class="ctrl-btn success" onclick="addTask('hi')">+ High Priority</button>
+        <button class="ctrl-btn primary" onclick="addTask('med')">+ Task</button>
+        <button class="ctrl-btn" onclick="addTask('lo')">+ Low</button>
+        <button class="ctrl-btn danger" onclick="clearTasks()">Clear</button>
+      </div>
+    </div>
+    <div class="thread-grid" id="thread-grid"></div>
+    <div class="task-queue" style="border-top:1px solid var(--border)">
+      <div class="queue-label">TASK QUEUE <span id="queue-count">(0)</span></div>
+      <div class="queue-track" id="task-queue"></div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:1rem">
+    <div class="section-card">
+      <div class="section-header"><span class="section-title">⚙️ Pool Config</span></div>
+      <div style="padding:1rem;display:flex;flex-direction:column;gap:.9rem">
+        <div class="slider-row">
+          <label>Pool Size</label>
+          <input type="range" min="4" max="32" value="16" id="sl-pool" oninput="resizePool(+this.value)">
+          <span class="val" id="vl-pool">16</span>
+        </div>
+        <div class="slider-row">
+          <label>Task Rate/s</label>
+          <input type="range" min="0" max="10" value="2" id="sl-rate" oninput="document.getElementById('vl-rate').textContent=this.value;taskRate=+this.value">
+          <span class="val" id="vl-rate">2</span>
+        </div>
+        <div class="slider-row">
+          <label>Work Duration</label>
+          <input type="range" min="500" max="5000" step="100" value="1500" id="sl-dur" oninput="document.getElementById('vl-dur').textContent=(+this.value/1000).toFixed(1)+'s';taskDur=+this.value">
+          <span class="val" id="vl-dur">1.5s</span>
+        </div>
+        <div class="slider-row">
+          <label>Block Chance</label>
+          <input type="range" min="0" max="50" value="10" id="sl-blk" oninput="document.getElementById('vl-blk').textContent=this.value+'%';blockChance=+this.value">
+          <span class="val" id="vl-blk">10%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-header"><span class="section-title">📊 Memory Map</span></div>
+      <div style="padding:1rem">
+        <div class="mem-bar" id="mem-bar"></div>
+        <div class="mem-legend" id="mem-legend"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header"><span class="section-title">📋 System Log</span><button class="ctrl-btn" onclick="clearLog()">Clear</button></div>
+  <div class="log-area"><div class="log-console" id="log-console"></div></div>
+</div>
+
+</main>
+</div>
+
+<!-- ═══════════════════════════════ SCHEDULER ═══════════════════════════════ -->
+<div id="tab-scheduler" class="content">
+<main>
+
+<div class="two-col">
+  <div class="section-card">
+    <div class="section-header"><span class="section-title">🗂️ Scheduling Algorithm</span></div>
+    <div class="sched-grid">
+      <div class="sched-algo selected" onclick="selectAlgo('rr',this)" id="algo-rr">
+        <div class="algo-name">Round Robin</div>
+        <div class="algo-desc">Cycles through threads with equal time quanta. Fair distribution, O(1) scheduling.</div>
+        <div class="algo-props">
+          <span class="badge badge-green">Fair</span>
+          <span class="badge badge-blue">O(1)</span>
+          <span class="badge badge-amber">Preemptive</span>
+        </div>
+      </div>
+      <div class="sched-algo" onclick="selectAlgo('fcfs',this)" id="algo-fcfs">
+        <div class="algo-name">FCFS</div>
+        <div class="algo-desc">First Come First Served. Simple queue. Non-preemptive, may suffer convoy effect.</div>
+        <div class="algo-props">
+          <span class="badge badge-blue">Simple</span>
+          <span class="badge badge-amber">Non-preemptive</span>
+        </div>
+      </div>
+      <div class="sched-algo" onclick="selectAlgo('sjf',this)" id="algo-sjf">
+        <div class="algo-name">Shortest Job First</div>
+        <div class="algo-desc">Minimises average waiting time. Requires burst time estimate. Optimal for throughput.</div>
+        <div class="algo-props">
+          <span class="badge badge-green">Optimal Avg</span>
+          <span class="badge badge-red">Starvation</span>
+        </div>
+      </div>
+      <div class="sched-algo" onclick="selectAlgo('pri',this)" id="algo-pri">
+        <div class="algo-name">Priority Queue</div>
+        <div class="algo-desc">High priority threads get CPU first. Real-time friendly. Aging prevents starvation.</div>
+        <div class="algo-props">
+          <span class="badge badge-purple">Real-Time</span>
+          <span class="badge badge-amber">Preemptive</span>
+          <span class="badge badge-blue">Aging</span>
+        </div>
+      </div>
+      <div class="sched-algo" onclick="selectAlgo('mlq',this)" id="algo-mlq">
+        <div class="algo-name">Multi-Level Queue</div>
+        <div class="algo-desc">Separate queues per priority class. System tasks get dedicated lanes. Complex but powerful.</div>
+        <div class="algo-props">
+          <span class="badge badge-purple">Multi-Queue</span>
+          <span class="badge badge-green">Flexible</span>
+        </div>
+      </div>
+      <div class="sched-algo" onclick="selectAlgo('ws',this)" id="algo-ws">
+        <div class="algo-name">Work Stealing</div>
+        <div class="algo-desc">Idle threads steal tasks from busy threads. Excellent cache locality. Used in Go, Java ForkJoin.</div>
+        <div class="algo-props">
+          <span class="badge badge-green">Cache Friendly</span>
+          <span class="badge badge-blue">Lock-Free</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:1rem">
+    <div class="section-card">
+      <div class="section-header">
+        <span class="section-title">⏱️ Quantum Setting</span>
+        <span class="badge badge-blue" id="algo-badge">Round Robin</span>
+      </div>
+      <div style="padding:1rem;display:flex;flex-direction:column;gap:.9rem">
+        <div class="slider-row">
+          <label>Time Quantum</label>
+          <input type="range" min="1" max="20" value="4" id="sl-quantum" oninput="document.getElementById('vl-quantum').textContent=this.value+'ms';quantum=+this.value">
+          <span class="val" id="vl-quantum">4ms</span>
+        </div>
+        <div class="slider-row">
+          <label>Context Switch</label>
+          <input type="range" min="0" max="5" value="1" id="sl-ctx" oninput="document.getElementById('vl-ctx').textContent=this.value+'ms'">
+          <span class="val" id="vl-ctx">1ms</span>
+        </div>
+        <div class="slider-row">
+          <label>Aging Factor</label>
+          <input type="range" min="0" max="10" value="2" id="sl-age" oninput="document.getElementById('vl-age').textContent=this.value">
+          <span class="val" id="vl-age">2</span>
+        </div>
+      </div>
+    </div>
+    <div class="section-card">
+      <div class="section-header"><span class="section-title">📈 Algo Comparison</span></div>
+      <div style="padding:1rem;display:flex;flex-direction:column;gap:.6rem;font-size:.75rem;font-family:var(--mono)">
+        <div style="display:grid;grid-template-columns:80px 1fr 1fr 1fr;gap:.5rem;color:var(--dim);font-size:.65rem;text-transform:uppercase;border-bottom:1px solid var(--border);padding-bottom:.4rem">
+          <span>Algo</span><span>Avg Wait</span><span>Throughput</span><span>Fairness</span>
+        </div>
+        <div id="algo-comparison"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header">
+    <span class="section-title">📉 Gantt Chart — CPU Timeline</span>
+    <div class="controls">
+      <button class="ctrl-btn primary" onclick="runGantt()">▶ Simulate</button>
+      <button class="ctrl-btn" onclick="resetGantt()">Reset</button>
+    </div>
+  </div>
+  <div class="gantt-area" id="gantt-area">
+    <div style="color:var(--muted);font-size:.78rem;padding:.5rem;font-family:var(--mono)">Click "Simulate" to run scheduler visualization →</div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<!-- ═══════════════════════════════ SYNC PRIMITIVES ═══════════════════════════════ -->
+<div id="tab-sync" class="content">
+<main>
+
+<div class="two-col">
+  <div class="section-card">
+    <div class="section-header">
+      <span class="section-title">🔒 Mutex <span class="badge badge-red" id="mutex-state-badge">UNLOCKED</span></span>
+      <div class="controls">
+        <button class="ctrl-btn danger" onclick="mutexLock()">Lock</button>
+        <button class="ctrl-btn success" onclick="mutexUnlock()">Unlock</button>
+      </div>
+    </div>
+    <div style="padding:1.5rem;text-align:center">
+      <div class="lock-icon unlocked" id="mutex-icon">🔓</div>
+      <div style="font-size:.8rem;color:var(--muted);font-family:var(--mono);margin-bottom:1rem" id="mutex-owner">Owner: None</div>
+      <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap" id="mutex-waiters">
+        <span style="font-size:.72rem;color:var(--dim)">No waiting threads</span>
+      </div>
+    </div>
+    <div style="padding:0 1.25rem 1.25rem">
+      <div class="queue-label">WAITING QUEUE</div>
+      <div class="queue-track" id="mutex-queue">
+        <span style="font-size:.72rem;color:var(--dim);font-family:var(--mono)">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-header">
+      <span class="section-title">🚦 Semaphore <span class="badge badge-amber" id="sem-badge">3/3 available</span></span>
+      <div class="controls">
+        <button class="ctrl-btn danger" onclick="semWait()">wait()</button>
+        <button class="ctrl-btn success" onclick="semSignal()">signal()</button>
+      </div>
+    </div>
+    <div style="padding:1.25rem">
+      <div style="font-size:.72rem;color:var(--muted);font-family:var(--mono);margin-bottom:.75rem">Counting Semaphore — Max: 3</div>
+      <div class="sem-slots" id="sem-slots"></div>
+      <div style="font-size:.75rem;color:var(--muted);font-family:var(--mono);margin-top:1rem">Count: <span id="sem-count" style="color:var(--text)">3</span></div>
+      <div style="font-size:.72rem;color:var(--dim);font-family:var(--mono);margin-top:.3rem">Blocked threads: <span id="sem-blocked">0</span></div>
+    </div>
+    <div style="padding:0 1.25rem 1.25rem">
+      <div class="queue-label">BLOCKED ON SEMAPHORE</div>
+      <div class="queue-track" id="sem-queue">
+        <span style="font-size:.72rem;color:var(--dim);font-family:var(--mono)">—</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="two-col">
+  <div class="section-card">
+    <div class="section-header"><span class="section-title">⚡ Spinlock Simulation</span><span class="badge badge-purple" id="spin-badge">Available</span></div>
+    <div style="padding:1.25rem">
+      <div style="font-family:var(--mono);font-size:.75rem;background:var(--bg1);border:1px solid var(--border);border-radius:6px;padding:.75rem;margin-bottom:1rem">
+        <div class="cm">// Spinlock: busy-wait until lock is free</div>
+        <div><span class="kw">while</span>(!<span class="fn">atomic_cas</span>(&lock, <span class="num">0</span>, <span class="num">1</span>)) {</div>
+        <div>&nbsp;&nbsp;<span class="fn">cpu_relax</span>();  <span class="cm">// PAUSE hint</span></div>
+        <div>}</div>
+      </div>
+      <div style="display:flex;gap:.75rem;margin-bottom:.75rem">
+        <button class="ctrl-btn primary" onclick="spinTry()">Try Acquire</button>
+        <button class="ctrl-btn success" onclick="spinRelease()">Release</button>
+      </div>
+      <div style="font-size:.72rem;color:var(--muted);font-family:var(--mono)">
+        Spin count: <span id="spin-count" style="color:var(--amber)">0</span> cycles<br>
+        Contention: <span id="spin-contend" style="color:var(--red)">Low</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-card">
+    <div class="section-header"><span class="section-title">📣 Condition Variable</span></div>
+    <div style="padding:1.25rem">
+      <div style="font-family:var(--mono);font-size:.75rem;background:var(--bg1);border:1px solid var(--border);border-radius:6px;padding:.75rem;margin-bottom:1rem">
+        <div class="cm">// Producer-Consumer pattern</div>
+        <div><span class="kw">lock</span>(mutex);</div>
+        <div><span class="kw">while</span>(queue.empty()) <span class="fn">cv.wait</span>(mutex);</div>
+        <div><span class="kw">auto</span> item = queue.front(); queue.pop();</div>
+        <div><span class="fn">unlock</span>(mutex);</div>
+      </div>
+      <div style="display:flex;gap:.75rem;margin-bottom:.75rem">
+        <button class="ctrl-btn success" onclick="cvSignal()">signal()</button>
+        <button class="ctrl-btn primary" onclick="cvBroadcast()">broadcast()</button>
+      </div>
+      <div style="font-size:.72rem;color:var(--muted);font-family:var(--mono)">
+        Waiting: <span id="cv-waiting" style="color:var(--cyan)">0</span> threads<br>
+        Signals sent: <span id="cv-signals" style="color:var(--green)">0</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header"><span class="section-title">🧱 Deadlock Detector</span><span class="badge badge-green" id="dl-badge">No Deadlock</span></div>
+  <div style="padding:1.25rem;display:grid;grid-template-columns:1fr auto;gap:1.5rem;align-items:start">
+    <div>
+      <div style="font-size:.78rem;color:var(--muted);margin-bottom:.75rem;font-family:var(--mono)">Resource Allocation Graph — <span style="color:var(--text)">Click to create dependency edges</span></div>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem" id="rag-threads"></div>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap" id="rag-resources"></div>
+      <div style="margin-top:.75rem;font-size:.72rem;font-family:var(--mono);color:var(--dim)" id="rag-status">Select a thread, then a resource to add an edge</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:.5rem">
+      <button class="ctrl-btn" onclick="ragReset()">Reset Graph</button>
+      <button class="ctrl-btn primary" onclick="detectDeadlock()">Detect</button>
+      <button class="ctrl-btn danger" onclick="injectDeadlock()">Inject DL</button>
+    </div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<!-- ═══════════════════════════════ CODE ═══════════════════════════════ -->
+<div id="tab-code" class="content">
+<main>
+
+<div class="section-card">
+  <div class="section-header"><span class="section-title">📦 STML API Reference</span></div>
+  <div class="code-area">
+    <div class="code-tabs">
+      <button class="code-tab active" onclick="switchCode('init',this)">Init & Pool</button>
+      <button class="code-tab" onclick="switchCode('tasks',this)">Tasks</button>
+      <button class="code-tab" onclick="switchCode('sync2',this)">Sync</button>
+      <button class="code-tab" onclick="switchCode('sched2',this)">Scheduler</button>
+      <button class="code-tab" onclick="switchCode('cpp',this)">C++ Impl</button>
+    </div>
+
+    <div class="code-content active" id="code-init">
+      <div class="code-block">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <div id="code-init-text"></div>
+      </div>
+    </div>
+    <div class="code-content" id="code-tasks">
+      <div class="code-block">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <div id="code-tasks-text"></div>
+      </div>
+    </div>
+    <div class="code-content" id="code-sync2">
+      <div class="code-block">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <div id="code-sync2-text"></div>
+      </div>
+    </div>
+    <div class="code-content" id="code-sched2">
+      <div class="code-block">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <div id="code-sched2-text"></div>
+      </div>
+    </div>
+    <div class="code-content" id="code-cpp">
+      <div class="code-block">
+        <button class="copy-btn" onclick="copyCode(this)">copy</button>
+        <div id="code-cpp-text"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<!-- ═══════════════════════════════ ABOUT ═══════════════════════════════ -->
+<div id="tab-about" class="content">
+<main>
+
+<div style="margin-bottom:1.5rem">
+  <h1 style="font-size:1.5rem;font-weight:700;margin-bottom:.4rem">Scalable Thread Management Library</h1>
+  <p style="color:var(--muted);font-size:.85rem;max-width:640px;line-height:1.7">
+    STML is a high-performance, lock-free thread management library designed for modern multi-core systems.
+    Built on OS-level primitives with zero-overhead abstractions and work-stealing scheduling.
+  </p>
+</div>
+
+<div class="about-grid">
+  <div class="feature-card">
+    <div class="feat-icon">⚡</div>
+    <div class="feat-title">Lock-Free Core</div>
+    <div class="feat-desc">Task queue built on atomic CAS operations. No mutexes in the hot path. Scales linearly with core count.</div>
+    <div class="feat-tags">
+      <span class="badge badge-green">CAS Atomics</span>
+      <span class="badge badge-blue">MPMC Queue</span>
+    </div>
+  </div>
+  <div class="feature-card">
+    <div class="feat-icon">🎯</div>
+    <div class="feat-title">Work Stealing</div>
+    <div class="feat-desc">Each worker has a local deque. Idle threads steal from the back of busy threads' queues for cache locality.</div>
+    <div class="feat-tags">
+      <span class="badge badge-purple">Deque-Based</span>
+      <span class="badge badge-green">Cache Local</span>
+    </div>
+  </div>
+  <div class="feature-card">
+    <div class="feat-icon">🧵</div>
+    <div class="feat-title">Thread Lifecycle</div>
+    <div class="feat-desc">Full FSM: Created → Ready → Running → Blocked/Sleeping → Terminated. Automatic cleanup and recycling.</div>
+    <div class="feat-tags">
+      <span class="badge badge-amber">FSM</span>
+      <span class="badge badge-blue">Auto-Recycle</span>
+    </div>
+  </div>
+  <div class="feature-card">
+    <div class="feat-icon">🔒</div>
+    <div class="feat-title">Rich Sync Primitives</div>
+    <div class="feat-desc">Mutex, R/W Locks, Semaphores, Condition Variables, Barriers, and Spinlocks — all with deadlock detection.</div>
+    <div class="feat-tags">
+      <span class="badge badge-red">RAII Guards</span>
+      <span class="badge badge-green">Deadlock Detect</span>
+    </div>
+  </div>
+  <div class="feature-card">
+    <div class="feat-icon">📊</div>
+    <div class="feat-title">Built-in Profiling</div>
+    <div class="feat-desc">Per-thread metrics: CPU time, context switches, blocked time, lock contention. Exportable as JSON.</div>
+    <div class="feat-tags">
+      <span class="badge badge-blue">Metrics</span>
+      <span class="badge badge-amber">JSON Export</span>
+    </div>
+  </div>
+  <div class="feature-card">
+    <div class="feat-icon">🌐</div>
+    <div class="feat-title">NUMA-Aware</div>
+    <div class="feat-desc">Thread affinity masks bind workers to NUMA nodes. Reduces cross-socket memory access by up to 60%.</div>
+    <div class="feat-tags">
+      <span class="badge badge-purple">NUMA</span>
+      <span class="badge badge-green">CPU Pinning</span>
+    </div>
+  </div>
+</div>
+
+<div class="section-card">
+  <div class="section-header"><span class="section-title">🏗️ Internal Architecture</span></div>
+  <div style="padding:1.25rem;display:grid;grid-template-columns:repeat(5,1fr);gap:1rem;align-items:start">
+    <div style="background:var(--bg3);border:1px solid #5b8af040;border-radius:8px;padding:.75rem;text-align:center">
+      <div style="font-size:.7rem;font-family:var(--mono);color:var(--accent);font-weight:700;margin-bottom:.4rem">USER API</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono)">ThreadPool<br>TaskHandle<br>Future&lt;T&gt;</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:1.2rem">→</div>
+    <div style="background:var(--bg3);border:1px solid #9b6af040;border-radius:8px;padding:.75rem;text-align:center">
+      <div style="font-size:.7rem;font-family:var(--mono);color:var(--purple);font-weight:700;margin-bottom:.4rem">SCHEDULER</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono)">WorkSteal<br>PriorityQ<br>RoundRobin</div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:1.2rem">→</div>
+    <div style="background:var(--bg3);border:1px solid #3dd68c40;border-radius:8px;padding:.75rem;text-align:center">
+      <div style="font-size:.7rem;font-family:var(--mono);color:var(--green);font-weight:700;margin-bottom:.4rem">OS LAYER</div>
+      <div style="font-size:.65rem;color:var(--muted);font-family:var(--mono)">pthreads<br>futex/IOCP<br>epoll</div>
+    </div>
+  </div>
+  <div style="padding:0 1.25rem 1.25rem;font-size:.75rem;color:var(--muted);font-family:var(--mono);line-height:1.8">
+    <div style="margin-bottom:.4rem"><span style="color:var(--accent)">Thread States FSM:</span> CREATED → READY → RUNNING → [BLOCKED | SLEEPING] → TERMINATED</div>
+    <div style="margin-bottom:.4rem"><span style="color:var(--green)">Lock-Free Queue:</span> Michael-Scott MPMC queue with 64-byte cache-line padding per node</div>
+    <div><span style="color:var(--purple)">Work Stealing:</span> Chase-Lev double-ended queue per worker, steal from random victim back</div>
+  </div>
+</div>
+
+</main>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
